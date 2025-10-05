@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>DM COIN FARMING — User Panel</title>
+<style>
+:root{
+  --bg:#0f0f11; --surface:#171718; --muted:#9aa0a6; --accent:#0a84ff;
+  --success:#4caf50; --danger:#f44336; --card:#1f1f22;
+  --font:"Inter",system-ui,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--bg);color:#fff;min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--surface);border-bottom:1px solid #222}
+.balance{font-weight:700;font-size:1.1rem}
+.small{color:var(--muted);font-size:0.85rem}
+main{flex:1;overflow:auto;padding:16px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));padding:14px;border-radius:12px;margin-bottom:12px;border:1px solid rgba(255,255,255,0.03)}
+.center{text-align:center}
+.logo{width:110px;height:110px;border-radius:50%;display:block;margin:0 auto 10px;border:4px solid var(--accent);object-fit:cover}
+.progress-wrap{background:#111;border-radius:10px;padding:4px}
+.progress{height:10px;border-radius:8px;background:var(--success);width:0%;transition:width 0.3s linear}
+button{background:var(--accent);border:none;padding:8px 12px;border-radius:10px;color:#fff;font-weight:600;cursor:pointer}
+button:disabled { background: #555; cursor: not-allowed; }
+button.small{padding:4px 8px;font-size:0.8rem;margin:0 2px}
+.nav{display:flex;gap:8px;justify-content:space-around;background:var(--surface);padding:10px;border-top:1px solid #222;position:sticky;bottom:0}
+.nav button{flex:1;border-radius:8px;font-size:0.9rem}
+.hidden{display:none}
+.task-item{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:8px;background:var(--card);margin-bottom:8px}
+input,select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:#fff;margin-top:8px}
+.muted{color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:0.85rem;margin-top:8px}
+th,td{border-bottom:1px solid rgba(255,255,255,0.06);padding:6px;text-align:left}
+th{color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="balance" id="coinBalance">💰 0</div>
+    <div class="small" id="farmStatus">Loading...</div>
+  </div>
+  <div style="text-align:right">
+    <div id="userName">User</div>
+    <div class="small" id="userId">ID: -</div>
+  </div>
+</header>
+
+<main>
+  <section id="farmTab" class="card center">
+    <img class="logo" src="https://i.ibb.co/04PQkwb/IMG-3086.png" alt="logo">
+    <h2>DM COIN FARMING</h2>
+    <div class="progress-wrap" style="width:90%;margin:12px auto 8px">
+      <div class="progress" id="farmProgress"></div>
+    </div>
+    <div id="farmTimer" class="muted">Ready to farm!</div>
+    <div style="margin-top:10px"><button id="farmButton" disabled>Start Mining</button></div>
+  </section>
+
+  <section id="tasksTab" class="card hidden">
+    <h3>Tasks</h3>
+    <div id="taskList">No tasks available.</div>
+  </section>
+
+  <section id="referralTab" class="card hidden">
+    <h3>Referral</h3>
+    <p>Your referral link:</p>
+    <input readonly id="refLink">
+    <button onclick="copyRef()">Copy Link</button>
+    <p class="muted" style="margin-top:10px">Invite friends & earn 500 coins each!</p>
+    <div style="margin-top:10px" id="refInfo" class="muted">No referrals yet.</div>
+  </section>
+
+  <section id="exchangeTab" class="card hidden">
+    <h3>Exchange & Withdraw</h3>
+    <input id="convertAmount" type="number" placeholder="Coins to convert">
+    <button onclick="convertCoins()">Convert</button>
+    <div id="convertedResult" class="muted" style="margin-top:6px">Enter an amount to see its value.</div>
+    <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)">
+    <h4>Withdraw</h4>
+    <input id="withdrawAmount" type="number" placeholder="Amount">
+    <select id="withdrawMethod"><option value="sol">Solana</option><option value="dm">DM Coin</option></select>
+    <input id="withdrawAddress" placeholder="Address">
+    <button onclick="requestWithdraw()">Request Withdraw</button>
+    <div style="margin-top:12px"><h4>History</h4><div id="withdrawList" class="muted">No history yet.</div></div>
+  </section>
+
+  <section id="profileTab" class="card hidden">
+    <h3>Profile</h3>
+    <div class="task-item"><div>User ID</div><div id="profileUserId">-</div></div>
+    <div class="task-item"><div>Total Coins</div><div id="profileCoins">0</div></div>
+    <div class="task-item"><div>Completed Tasks</div><div id="profileCompleted">0</div></div>
+  </section>
+</main>
+
+<nav class="nav">
+  <button data-tab="farmTab">🏠 Farm</button>
+  <button data-tab="tasksTab">📋 Tasks</button>
+  <button data-tab="referralTab">🤝 Refer</button>
+  <button data-tab="exchangeTab">💸 Exchange</button>
+  <button data-tab="profileTab">👤 Profile</button>
+</nav>
+
+<script type="module">
+  // Firebase SDKs
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-app.js";
+  import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-auth.js";
+  import { getFirestore, doc, getDoc, setDoc, onSnapshot, updateDoc, collection, addDoc, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.15.0/firebase-firestore.js";
+
+  // Firebase Configuration
+  const firebaseConfig = {
+    apiKey: "AIzaSyCdbhceXnajL6fEyl2cROdxlxMa4zNRNnU",
+    authDomain: "dmcoinapp.firebaseapp.com",
+    projectId: "dmcoinapp",
+    storageBucket: "dmcoinapp.firebasestorage.app",
+    messagingSenderId: "587072749523",
+    appId: "1:587072749523:web:991ff0e197f8e23e31b926",
+    measurementId: "G-E1XW7WCS9X"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  let state = { user: null, tasks: [], withdrawals: [], settings: { farmRate: 100, coinToUsdValue: 0.001 } };
+  let miningInterval = null;
+  let userRef = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  // Authentication & Data Initialization
+  onAuthStateChanged(auth, async (user) => {
+    if (user) {
+      userRef = doc(db, "users", user.uid);
+      const userDoc = await getDoc(userRef);
+
+      if (!userDoc.exists()) {
+        const newUser = {
+          id: user.uid, coins: 0, completedTasks: [], miningStart: null, referrals: []
+        };
+        await setDoc(userRef, newUser);
+      }
+      initializeListeners(user.uid);
+    } else {
+      signInAnonymously(auth).catch(e => console.error("Sign-in failed:", e));
+    }
+  });
+
+  function initializeListeners(userId) {
+     onSnapshot(doc(db, "users", userId), (doc) => {
+        state.user = { id: doc.id, ...doc.data() };
+        updateUI();
+        resumeMining();
+     });
+     onSnapshot(collection(db, "tasks"), (snapshot) => {
+        state.tasks = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        renderTasks();
+     });
+     const q = query(collection(db, "withdrawals"), where("userId", "==", userId));
+     onSnapshot(q, (snapshot) => {
+        state.withdrawals = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        renderWithdrawals();
+     });
+     onSnapshot(doc(db, "settings", "global"), (doc) => {
+        if (doc.exists()) {
+            state.settings = doc.data();
+        }
+     });
+  }
+
+  // UI Updates
+  function updateUI() {
+    if (!state.user) return;
+    $('coinBalance').innerText = `💰 ${Math.floor(state.user.coins)}`;
+    $('userId').innerText = 'ID: ' + state.user.id.substring(0, 10) + '...';
+    $('profileUserId').innerText = state.user.id;
+    $('profileCoins').innerText = Math.floor(state.user.coins);
+    $('profileCompleted').innerText = (state.user.completedTasks || []).length;
+    $('refLink').value = `${location.origin}${location.pathname}?ref=${state.user.id}`;
+    $('refInfo').innerText = (state.user.referrals || []).length ? `Total Referrals: ${state.user.referrals.length}` : 'No referrals yet.';
+  }
+
+  document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
+  function switchTab(tab){document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));$(tab).classList.remove('hidden');}
+  
+  // Task System
+  function renderTasks() {
+    const el = $('taskList');
+    el.innerHTML = !state.tasks.length ? 'No tasks available.' : '';
+    state.tasks.forEach(t => {
+      const done = (state.user.completedTasks || []).includes(t.id);
+      const div = document.createElement('div');
+      div.className = 'task-item';
+      div.innerHTML = `<div><strong>${t.title}</strong><div class="muted">${t.reward} 💰</div></div>`;
+      const btn = document.createElement('button');
+      btn.innerText = done ? '✅ Done' : 'Complete';
+      btn.disabled = done;
+      btn.onclick = (event) => handleTask(t, event.target);
+      div.appendChild(btn);
+      el.appendChild(div);
+    });
+  }
+
+  async function handleTask(task, button) {
+    if ((state.user.completedTasks || []).includes(task.id)) return;
+    if (task.link) window.open(task.link, '_blank');
+    
+    button.innerText = '✅ Done';
+    button.disabled = true;
+
+    try {
+        const updatedTasks = [...(state.user.completedTasks || []), task.id];
+        const updatedCoins = state.user.coins + task.reward;
+        await updateDoc(userRef, { completedTasks: updatedTasks, coins: updatedCoins });
+        alert(`+${task.reward} coins added`);
+    } catch(e) {
+        console.error("Error completing task:", e);
+        alert("Could not complete task.");
+        button.innerText = 'Complete';
+        button.disabled = false;
+    }
+  }
+
+  // Mining System
+  async function startMining() {
+    if (state.user.miningStart) return alert("Mining already running...");
+    await updateDoc(userRef, { miningStart: Date.now() });
+  }
+  
+  function runMiningProgress() {
+    clearInterval(miningInterval);
+    if (!state.user || !state.user.miningStart) {
+      $('farmButton').disabled = false;
+      $('farmStatus').innerText = 'Ready';
+      $('farmTimer').innerText = 'Ready to farm!';
+      $('farmProgress').style.width = '0%';
+      return;
+    }
+
+    $('farmButton').disabled = true;
+    $('farmStatus').innerText = '⛏ Mining...';
+
+    miningInterval = setInterval(async () => {
+      const elapsed = Date.now() - state.user.miningStart;
+      const duration = 24 * 60 * 60 * 1000;
+      if (elapsed >= duration) {
+        clearInterval(miningInterval);
+        const earned = (state.settings.farmRate || 100) * 24;
+        try {
+            await updateDoc(userRef, { coins: state.user.coins + earned, miningStart: null });
+            $('farmStatus').innerText = '✅ Mining complete';
+            $('farmTimer').innerText = 'You earned ' + earned + ' coins!';
+        } catch(e) { console.error("Error updating coins:", e); }
+      } else {
+        const p = Math.min((elapsed / duration) * 100, 100);
+        $('farmProgress').style.width = p + '%';
+        const remaining = Math.max(0, duration - elapsed);
+        $('farmTimer').innerText = `Time left: ${(remaining / 3600000).toFixed(2)} hrs`;
+      }
+    }, 1000);
+  }
+
+  function resumeMining() {
+    if (state.user && state.user.miningStart) runMiningProgress();
+    else { $('farmButton').disabled = false; $('farmStatus').innerText = 'Ready'; }
+  }
+  $('farmButton').onclick = startMining;
+  
+  // Withdraw
+  async function requestWithdraw() {
+    const amount = parseFloat($('withdrawAmount').value);
+    const address = $('withdrawAddress').value.trim();
+    const method = $('withdrawMethod').value;
+    if (!amount || !address) return alert('Fill all fields');
+    if (amount > state.user.coins) return alert('Not enough coins');
+
+    try {
+        await addDoc(collection(db, "withdrawals"), {
+            userId: state.user.id, amount, method, address, status: 'Pending', timestamp: serverTimestamp()
+        });
+        await updateDoc(userRef, { coins: state.user.coins - amount });
+        $('withdrawAmount').value = ''; $('withdrawAddress').value = '';
+        alert('Withdrawal requested successfully!');
+    } catch(e) { alert('Failed to request withdrawal.'); console.error("Withdraw error:", e); }
+  }
+
+  function renderWithdrawals() {
+    const list = $('withdrawList');
+    if (!state.withdrawals.length) { list.innerText = 'No history'; return; }
+    let html = '<table><tr><th>Amount</th><th>Method</th><th>Status</th></tr>';
+    state.withdrawals.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0)).forEach(w => {
+      html += `<tr><td>${w.amount}</td><td>${w.method}</td><td>${w.status}</td></tr>`;
+    });
+    list.innerHTML = html + '</table>';
+  }
+  
+  window.convertCoins = function() {
+    const amountToConvert = parseFloat($('convertAmount').value);
+    if (isNaN(amountToConvert) || amountToConvert <= 0) {
+        $('convertedResult').innerText = 'Please enter a valid amount of coins.';
+        return;
+    }
+    const coinValue = state.settings.coinToUsdValue || 0;
+    if (coinValue === 0) {
+        $('convertedResult').innerText = 'Conversion rate is not available yet.';
+        return;
+    }
+    const usdValue = amountToConvert * coinValue;
+    $('convertedResult').innerText = `${amountToConvert} coins ≈ $${usdValue.toFixed(4)} USD`;
+  }
+  window.copyRef = function() { navigator.clipboard.writeText($('refLink').value); alert('Referral link copied!'); }
+</script>
+</body>
+</html>
